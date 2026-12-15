@@ -8,6 +8,10 @@ I built a synthetic, end-to-end investigation to answer that. The scorecard puts
 
 All data is fictional: 25,000 accounts and 500,000 mock login attempts, with planted referral rings alongside benign lookalikes (households sharing a device, event groups). I froze the payout tiers on 415 development groups, then scored a 71-group holdout once, without retuning.
 
+![Referral ring scorecard: the first seven referrer rows, with payout evidence scored and the other categories not scored](docs/scorecard.svg)
+
+*The scorecard's first seven rows (synthetic data). Payout evidence is the only scored category; the amber 3/4 and red 4/4 cells mark where manual review starts.*
+
 ## What the holdout showed (synthetic)
 
 | Review cutoff | Planted rings queued | Non-ring groups queued |
