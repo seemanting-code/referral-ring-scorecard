@@ -162,7 +162,7 @@ def render_html(
                     )
 
             invitee_total = len(invitee_ids)
-            links_text = f"{shared_devices} shared devices"
+            links_text = f"{shared_devices} shared device" + ("" if shared_devices == 1 else "s")
             if max_with_referrer:
                 links_text += (
                     f"; referrer + {max_with_referrer} of {invitee_total} "
