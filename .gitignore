@@ -1,0 +1,10 @@
+/data/
+/answer_key.csv
+/.venv/
+/__pycache__/
+/scorecard.html
+/scorecard-links.html
+/scorecard-payout.html
+/scorecard-payout-highlighted.html
+/validation.txt
+/SHA256SUMS.txt
