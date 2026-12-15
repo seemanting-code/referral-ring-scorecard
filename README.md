@@ -1,16 +1,43 @@
 # Referral Ring Scorecard
 
-Built by Karen See. This is my step-by-step walkthrough of a simulated referral-ring investigation. All data is synthetic.
+Built by Karen See.
 
-I investigated how referral activity, account links, rewards, and payouts can help an investigator decide which groups to review first. I used payout evidence to prioritize manual review because completed payouts to the same destination show a concrete financial link; a payout request alone does not mean money was sent. The score sets review priority, not a finding of fraud.
+**Question:** When referral accounts look connected, which groups should an investigator review first — and what evidence is strong enough to move a group up the queue?
 
-A shared device gives me useful context for looking at accounts together, but it does not prove coordination. A household may have a perfectly legitimate reason to share a device.
+I built a synthetic, end-to-end investigation to answer that. The scorecard puts four kinds of evidence side by side — referral activity, shared devices, reward activity, and payout destinations — and currently scores **payout evidence only**. The score sets manual-review priority. It is not a finding of fraud and it takes no action on accounts.
 
-In section 10, using device evidence put one more planted ring and two more benign shared-device groups in the queue, increasing it from four reviews to seven. That led me to test whether the signal helped with only four review slots. In section 11's separate fictional test, using device evidence only to break payout-score ties selected two planted rings instead of one, with the same number of benign shared-device groups and no increase in reviews.
+All data is fictional: 25,000 accounts and 500,000 mock login attempts, with planted referral rings alongside benign lookalikes (households sharing a device, event groups). I froze the payout tiers on 415 development groups, then scored a 71-group holdout once, without retuning.
 
-I tested the tiebreaker, but I did not adopt it. Device links remain supporting evidence, with no score points or standalone review trigger. These fictional tests do not establish live performance.
+## What the holdout showed (synthetic)
+
+| Review cutoff | Planted rings queued | Non-ring groups queued |
+| --- | ---: | ---: |
+| Payout score 3/4 or higher | 10 of 25 | 2 of 46 (both benign event groups) |
+| Payout score 4/4 only | 6 of 25 | 0 of 46 |
+
+The blind spot matters as much as the hits: 15 of 25 planted groups stayed below 3/4, mostly because fewer than three accounts completed payouts to one destination. These numbers describe this fixture, not live performance.
+
+## A decision I made: device evidence stays unscored
+
+A shared device is useful context, but a household can share one legitimately. I tested device evidence three ways — as an added review trigger, against hand-built benign sharing cases, and as a tiebreaker at fixed review capacity. The tiebreaker helped in one small fictional cohort (2 planted rings selected instead of 1, with the same 4 review slots), but one worked example is not enough to adopt it. Device links remain supporting evidence: no score points, no standalone review trigger.
+
+## How I used AI
+
+I used AI assistance to draft and review code and to stress-test my reasoning, with guardrails: no answer-key labels as features, no tuning on the holdout, and every threshold checked against benign lookalikes before I kept it. The investigation choices — what counts as evidence, where the tiers sit, and what not to score — are mine, and the walkthrough shows the reasoning.
 
 [Read the end-to-end investigation walkthrough](docs/end-to-end-investigation.md)
+
+## Run it
+
+```powershell
+python generate_data.py
+python validate_data.py
+python build_scorecard.py --data-dir .\data --output .\scorecard.html
+```
+
+Then open `scorecard.html` in a browser. If you use the Windows Python launcher, run the same commands with `py -3.13` instead of `python`. Standard library only; no installs, internet, or sign-in needed. The generator refuses to overwrite existing fixtures, so use a fresh copy for a clean rerun.
+
+## Data files
 
 The generated files aren't included in the repo. Generate them locally before running validation or the scorecard. The generator writes the five synthetic CSVs to `data/` and `answer_key.csv` beside the script. Each CSV is UTF-8, comma-separated, with one header row. The 500,000 rows in `logins.csv` do not include the header. The data is entirely fictional. There are no credentials, actual account or session actions, real payout instructions, scores, or restrictions.
 
@@ -22,12 +49,6 @@ The generated files aren't included in the repo. Generate them locally before ru
 | `data/rewards.csv` | 2,824 | Qualified reward, per beneficiary and referral |
 | `data/payouts.csv` | 1,180 | Mock payout request |
 | `answer_key.csv` | 25,000 | Account and its fixture label; evaluation only |
-
-## End-to-end investigation
-
-This synthetic scorecard shows what I would review before assigning points: referral timing, shared devices, reward activity, and whether payouts went to the same destination. One shared device is a clue; ten distinct accounts completing payouts to the same destination would move the group up my manual review queue. Payout is the only category scored so far.
-
-[Read the End-to-End Investigation walkthrough](docs/end-to-end-investigation.md).
 
 ## Data dictionary
 
@@ -43,11 +64,3 @@ This synthetic scorecard shows what I would review before assigning points: refe
 Use only facts with event times **strictly before `2026-11-01T00:00:00Z`**. The raw files deliberately include later events. Filter accounts by signup, converted referrals by referee signup, logins by login time, rewards by qualification time, and payouts by request time. For retained rewards, use claim/expiry only if their own timestamps precede the cutoff; otherwise the reward is still open. For retained payouts, a resolution at or after the cutoff (or no resolution) means pending as of the cutoff. Do not read final raw `status` directly as the historical status. Count destinations of completed payouts separately from destinations of requests.
 
 There are 347,745 login attempts before the cutoff and 152,255 at or after it. Shared devices, signup bursts, and reused destination tokens also occur in benign records. Avoid using row order, identifiers, or answer-key labels as features. For an evaluation, keep each labeled group together in one split, keep the holdout hidden while making decisions, and report false positives separately for benign groups. This is a fixture for testing logic, not an estimate of real fraud frequency or production performance.
-
-## Generate and validate on Windows
-
-1. In PowerShell, open the project root—the folder containing `generate_data.py`.
-2. Run `python generate_data.py`. If you use the Windows Python launcher, run `py -3.13 generate_data.py` instead. The generator writes the five synthetic CSVs to `data/` and `answer_key.csv` beside the script. It refuses to overwrite existing fixtures, so use a fresh copy of the project if you need a clean rerun rather than deleting your files.
-3. Run `python validate_data.py`. If you use the Windows Python launcher, run `py -3.13 validate_data.py` instead.
-
-The generator uses only the standard library; no package installs, internet access, or account sign-in are needed. Its fixed seed reproduces a run in the same Python release series. It prints the SHA-256 checksum for `data/logins.csv`; it does not create `SHA256SUMS.txt`.
