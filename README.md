@@ -29,6 +29,10 @@ A shared device is useful context, but a household can share one legitimately. I
 
 I used AI assistance to draft and review code and to stress-test my reasoning, with guardrails: no answer-key labels as features, no tuning on the holdout, and every threshold checked against benign lookalikes before I kept it. The investigation choices — what counts as evidence, where the tiers sit, and what not to score — are mine, and the walkthrough shows the reasoning.
 
+## Known limitations
+
+The current account-link checks count distinct accounts with successful pre-cutoff logins on the same device within a referral group; they do not use IP addresses. A heavily shared device, such as a kiosk or shared tablet, could make unrelated accounts within the same referral group look connected. If IP-based links are added later, shared office networks could create a similar false signal. A shared link alone is not evidence of a fraud ring. Before production, I would measure group sizes, test a cap or down-weighting rule for very common links, and check whether it reduces false positives without missing genuine rings. This is proposed work, not implemented.
+
 [Read the end-to-end investigation walkthrough](docs/end-to-end-investigation.md)
 
 ## Run it
