@@ -4,6 +4,7 @@ import html
 import statistics
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -362,18 +363,54 @@ is an observed zero;
 """
 
 
-def build_scorecard(data_dir, output):
-    if output.exists():
-        raise FileExistsError(f"refusing to overwrite existing output: {output}")
+@dataclass
+class AccountIndex:
+    accounts: dict
+    eligible_accounts: set
 
-    paths = {name: data_dir / name for name in REQUIRED_HEADERS}
-    for path in paths.values():
-        if not path.is_file():
-            raise FileNotFoundError(f"required CSV not found: {path}")
 
+@dataclass
+class ReferralIndex:
+    referees_by_referrer: dict
+    invite_delays_by_referrer: defaultdict
+    referrer_by_referral_id: dict
+    all_referral_ids: set
+
+
+@dataclass
+class GroupIndex:
+    groups_by_account: defaultdict
+
+
+@dataclass
+class LoginEvidence:
+    successful_logins: Counter
+    missing_device_ids: Counter
+    device_accounts: defaultdict
+
+
+@dataclass
+class RewardEvidence:
+    reward_referrals: defaultdict
+    reward_claims: Counter
+
+
+@dataclass
+class PayoutEvidence:
+    payout_requests: Counter
+    payout_completed: Counter
+    payout_pending: Counter
+    payout_failed: Counter
+    missing_request_destinations: Counter
+    missing_completed_destinations: Counter
+    request_destinations: defaultdict
+    completed_destinations: defaultdict
+
+
+def _load_account_index(path):
     accounts = {}
     seen_account_ids = set()
-    with csv_rows(paths["accounts.csv"], REQUIRED_HEADERS["accounts.csv"]) as rows:
+    with csv_rows(path, REQUIRED_HEADERS["accounts.csv"]) as rows:
         for line_number, row in rows:
             account_id = required_text(
                 row, "account_id", "accounts.csv", line_number
@@ -391,13 +428,16 @@ def build_scorecard(data_dir, output):
         for account_id, created_at in accounts.items()
         if created_at < CUTOFF
     }
+    return AccountIndex(accounts, eligible_accounts)
 
+
+def _load_referral_index(path, account_index):
     referees_by_referrer = {}
     invite_delays_by_referrer = defaultdict(list)
     referrer_by_referral_id = {}
     all_referral_ids = set()
 
-    with csv_rows(paths["referrals.csv"], REQUIRED_HEADERS["referrals.csv"]) as rows:
+    with csv_rows(path, REQUIRED_HEADERS["referrals.csv"]) as rows:
         for line_number, row in rows:
             referral_id = required_text(
                 row, "referral_id", "referrals.csv", line_number
@@ -412,7 +452,10 @@ def build_scorecard(data_dir, output):
             referee_id = required_text(
                 row, "referee_account_id", "referrals.csv", line_number
             )
-            if referrer_id not in accounts or referee_id not in accounts:
+            if (
+                referrer_id not in account_index.accounts
+                or referee_id not in account_index.accounts
+            ):
                 raise ValueError(
                     f"referrals.csv, line {line_number}: account reference not found"
                 )
@@ -436,8 +479,8 @@ def build_scorecard(data_dir, output):
 
             if (
                 signup_at >= CUTOFF
-                or referrer_id not in eligible_accounts
-                or referee_id not in eligible_accounts
+                or referrer_id not in account_index.eligible_accounts
+                or referee_id not in account_index.eligible_accounts
             ):
                 continue
 
@@ -447,22 +490,34 @@ def build_scorecard(data_dir, output):
             )
             referrer_by_referral_id[referral_id] = referrer_id
 
+    return ReferralIndex(
+        referees_by_referrer,
+        invite_delays_by_referrer,
+        referrer_by_referral_id,
+        all_referral_ids,
+    )
+
+
+def _index_group_members(referees_by_referrer):
     groups_by_account = defaultdict(set)
     for referrer_id, referee_ids in referees_by_referrer.items():
         groups_by_account[referrer_id].add(referrer_id)
         for referee_id in referee_ids:
             groups_by_account[referee_id].add(referrer_id)
+    return GroupIndex(groups_by_account)
 
+
+def _load_login_evidence(path, account_index, group_index):
     successful_logins = Counter()
     missing_device_ids = Counter()
     device_accounts = defaultdict(lambda: defaultdict(set))
 
-    with csv_rows(paths["logins.csv"], REQUIRED_HEADERS["logins.csv"]) as rows:
+    with csv_rows(path, REQUIRED_HEADERS["logins.csv"]) as rows:
         for line_number, row in rows:
             account_id = required_text(
                 row, "account_id", "logins.csv", line_number
             )
-            if account_id not in accounts:
+            if account_id not in account_index.accounts:
                 raise ValueError(
                     f"logins.csv, line {line_number}: account reference not found"
                 )
@@ -484,18 +539,23 @@ def build_scorecard(data_dir, output):
                 continue
 
             device_id = row["device_id"].strip()
-            for referrer_id in groups_by_account.get(account_id, ()):
+            for referrer_id in group_index.groups_by_account.get(account_id, ()):
                 successful_logins[referrer_id] += 1
                 if not device_id:
                     missing_device_ids[referrer_id] += 1
                     continue
                 device_accounts[referrer_id][device_id].add(account_id)
+    return LoginEvidence(
+        successful_logins, missing_device_ids, device_accounts
+    )
 
+
+def _load_reward_evidence(path, account_index, referral_index):
     reward_referrals = defaultdict(set)
     reward_claims = Counter()
     seen_reward_ids = set()
 
-    with csv_rows(paths["rewards.csv"], REQUIRED_HEADERS["rewards.csv"]) as rows:
+    with csv_rows(path, REQUIRED_HEADERS["rewards.csv"]) as rows:
         for line_number, row in rows:
             reward_id = required_text(row, "reward_id", "rewards.csv", line_number)
             if reward_id in seen_reward_ids:
@@ -503,14 +563,14 @@ def build_scorecard(data_dir, output):
             seen_reward_ids.add(reward_id)
 
             account_id = required_text(row, "account_id", "rewards.csv", line_number)
-            if account_id not in accounts:
+            if account_id not in account_index.accounts:
                 raise ValueError(
                     f"rewards.csv, line {line_number}: account reference not found"
                 )
             referral_id = required_text(
                 row, "referral_id", "rewards.csv", line_number
             )
-            if referral_id not in all_referral_ids:
+            if referral_id not in referral_index.all_referral_ids:
                 raise ValueError(
                     f"rewards.csv, line {line_number}: referral reference not found"
                 )
@@ -531,7 +591,7 @@ def build_scorecard(data_dir, output):
             if qualified_at >= CUTOFF:
                 continue
 
-            referrer_id = referrer_by_referral_id.get(referral_id)
+            referrer_id = referral_index.referrer_by_referral_id.get(referral_id)
             if referrer_id is None:
                 raise ValueError(
                     f"rewards.csv, line {line_number}: qualifying reward has no "
@@ -541,7 +601,10 @@ def build_scorecard(data_dir, output):
             reward_referrals[referrer_id].add(referral_id)
             if claimed_at is not None and claimed_at < CUTOFF:
                 reward_claims[referrer_id] += 1
+    return RewardEvidence(reward_referrals, reward_claims)
 
+
+def _load_payout_evidence(path, account_index, group_index):
     payout_requests = Counter()
     payout_completed = Counter()
     payout_pending = Counter()
@@ -552,7 +615,7 @@ def build_scorecard(data_dir, output):
     completed_destinations = defaultdict(lambda: defaultdict(set))
     seen_payout_ids = set()
 
-    with csv_rows(paths["payouts.csv"], REQUIRED_HEADERS["payouts.csv"]) as rows:
+    with csv_rows(path, REQUIRED_HEADERS["payouts.csv"]) as rows:
         for line_number, row in rows:
             payout_id = required_text(row, "payout_id", "payouts.csv", line_number)
             if payout_id in seen_payout_ids:
@@ -560,7 +623,7 @@ def build_scorecard(data_dir, output):
             seen_payout_ids.add(payout_id)
 
             account_id = required_text(row, "account_id", "payouts.csv", line_number)
-            if account_id not in accounts:
+            if account_id not in account_index.accounts:
                 raise ValueError(
                     f"payouts.csv, line {line_number}: account reference not found"
                 )
@@ -581,7 +644,7 @@ def build_scorecard(data_dir, output):
             if requested_at >= CUTOFF:
                 continue
 
-            referrer_ids = groups_by_account.get(account_id, ())
+            referrer_ids = group_index.groups_by_account.get(account_id, ())
             if not referrer_ids:
                 continue
 
@@ -621,22 +684,58 @@ def build_scorecard(data_dir, output):
                 else:
                     payout_pending[referrer_id] += 1
 
-    document = render_html(
-        referees_by_referrer,
-        invite_delays_by_referrer,
-        successful_logins,
-        missing_device_ids,
-        device_accounts,
-        reward_referrals,
-        reward_claims,
+    return PayoutEvidence(
         payout_requests,
         payout_completed,
         payout_pending,
         payout_failed,
-        request_destinations,
-        completed_destinations,
         missing_request_destinations,
         missing_completed_destinations,
+        request_destinations,
+        completed_destinations,
+    )
+
+
+def build_scorecard(data_dir, output):
+    if output.exists():
+        raise FileExistsError(f"refusing to overwrite existing output: {output}")
+
+    paths = {name: data_dir / name for name in REQUIRED_HEADERS}
+    for path in paths.values():
+        if not path.is_file():
+            raise FileNotFoundError(f"required CSV not found: {path}")
+
+    account_index = _load_account_index(paths["accounts.csv"])
+    referral_index = _load_referral_index(
+        paths["referrals.csv"], account_index
+    )
+    group_index = _index_group_members(referral_index.referees_by_referrer)
+    login_evidence = _load_login_evidence(
+        paths["logins.csv"], account_index, group_index
+    )
+    reward_evidence = _load_reward_evidence(
+        paths["rewards.csv"], account_index, referral_index
+    )
+    payout_evidence = _load_payout_evidence(
+        paths["payouts.csv"], account_index, group_index
+    )
+
+    document = render_html(
+        referral_index.referees_by_referrer,
+        referral_index.invite_delays_by_referrer,
+        login_evidence.successful_logins,
+        login_evidence.missing_device_ids,
+        login_evidence.device_accounts,
+        reward_evidence.reward_referrals,
+        reward_evidence.reward_claims,
+        payout_evidence.payout_requests,
+        payout_evidence.payout_completed,
+        payout_evidence.payout_pending,
+        payout_evidence.payout_failed,
+        payout_evidence.request_destinations,
+        payout_evidence.completed_destinations,
+        payout_evidence.missing_request_destinations,
+        payout_evidence.missing_completed_destinations,
     )
 
     with output.open("x", encoding="utf-8", newline="\n") as file:
