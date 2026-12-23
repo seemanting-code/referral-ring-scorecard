@@ -99,6 +99,35 @@ def shared_destination_count(destinations, referrer_id):
     )
 
 
+def payout_tier(
+    has_payout_requests,
+    has_request_destinations,
+    has_completed_destinations,
+    completed_max_accounts,
+    group_account_count,
+    request_max_accounts,
+):
+    if not has_payout_requests or not (
+        has_request_destinations or has_completed_destinations
+    ):
+        return "No payout evidence"
+    if (
+        completed_max_accounts >= 3
+        and completed_max_accounts * 100 >= group_account_count * 40
+    ):
+        return "4/4"
+    if (
+        completed_max_accounts >= 3
+        and completed_max_accounts * 100 >= group_account_count * 25
+    ):
+        return "3/4 — Elevated payout concentration"
+    if completed_max_accounts >= 2:
+        return "2/4"
+    if request_max_accounts >= 2:
+        return "1/4"
+    return "0/4"
+
+
 def render_html(
     referees_by_referrer,
     invite_delays_by_referrer,
@@ -237,26 +266,14 @@ def render_html(
             (len(accounts) for accounts in completed_destination_sets.values()),
             default=0,
         )
-        if not payout_requests[referrer_id] or not (
-            request_destination_sets or completed_destination_sets
-        ):
-            payout_score_text = "No payout evidence"
-        elif (
-            completed_max_accounts >= 3
-            and completed_max_accounts * 100 >= group_account_count * 40
-        ):
-            payout_score_text = "4/4"
-        elif (
-            completed_max_accounts >= 3
-            and completed_max_accounts * 100 >= group_account_count * 25
-        ):
-            payout_score_text = "3/4 — Elevated payout concentration"
-        elif completed_max_accounts >= 2:
-            payout_score_text = "2/4"
-        elif request_max_accounts >= 2:
-            payout_score_text = "1/4"
-        else:
-            payout_score_text = "0/4"
+        payout_score_text = payout_tier(
+            bool(payout_requests[referrer_id]),
+            bool(request_destination_sets),
+            bool(completed_destination_sets),
+            completed_max_accounts,
+            group_account_count,
+            request_max_accounts,
+        )
 
         payout_score_class = {
             "4/4": "payout-score-priority",
