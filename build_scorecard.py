@@ -129,6 +129,91 @@ def payout_tier(
     return "0/4"
 
 
+def _render_group_row(
+    referrer_id,
+    signup_text,
+    links_text,
+    reward_text,
+    payout_text,
+    payout_score_display,
+    payout_score_class,
+):
+    values = [
+        html.escape(referrer_id),
+        signup_text,
+        html.escape(links_text),
+        html.escape(reward_text),
+        html.escape(payout_text),
+        "Not scored",
+        "Not scored",
+        "Not scored",
+        payout_score_display,
+        "Not scored",
+    ]
+    cells_html = "".join(
+        f'<td class="{payout_score_class}">{value}</td>'
+        if index == 8 and payout_score_class
+        else f"<td>{value}</td>"
+        for index, value in enumerate(values)
+    )
+    return "<tr>" + cells_html + "</tr>"
+
+
+def _assemble_scorecard_page(rows_html):
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referral ring scorecard</title>
+<style>
+  body {{ margin: 2rem; color: #17212b; font: 15px/1.5 system-ui, sans-serif; }}
+  h1 {{ margin-bottom: .25rem; }}
+  .note {{ color: #465563; }}
+  .table-wrap {{ overflow-x: auto; }}
+  table {{ border-collapse: collapse; min-width: 1500px; width: 100%; }}
+  caption {{ padding: .75rem 0; text-align: left; font-weight: 600; }}
+  th, td {{ border: 1px solid #cbd3da; padding: .65rem; text-align: left; vertical-align: top; }}
+  th {{ background: #edf2f6; }}
+  tbody tr:nth-child(even) {{ background: #f8fafb; }}
+  .payout-score-priority {{ background: #f8d7da; color: #58151c; font-weight: 600; }}
+  .payout-score-elevated {{ background: #ffedc2; color: #5c4300; font-weight: 600; }}
+</style>
+</head>
+<body>
+<h1>Referral ring scorecard</h1>
+<p class="note">Events are limited to times strictly before 2026-11-01T00:00:00Z.
+Payout evidence points and highlights are manual-review signals, not fraud
+verdicts; the other scores are intentionally not assigned. A displayed zero
+is an observed zero;
+“No data” means the required event detail was unavailable.</p>
+<div class="table-wrap">
+<table>
+<caption>One row per referrer with at least one eligible direct referred signup</caption>
+<thead>
+<tr>
+  <th scope="col">Referrer ID</th>
+  <th scope="col">Referral activity</th>
+  <th scope="col">Account links</th>
+  <th scope="col">Reward activity</th>
+  <th scope="col">Payout evidence</th>
+  <th scope="col">Referral score / 4</th>
+  <th scope="col">Account-links score / 4</th>
+  <th scope="col">Reward score / 4</th>
+  <th scope="col">Payout score / 4</th>
+  <th scope="col">Total / 16</th>
+</tr>
+</thead>
+<tbody>
+{rows_html}
+</tbody>
+</table>
+</div>
+</body>
+</html>
+"""
+
+
 def render_html(
     referees_by_referrer,
     invite_delays_by_referrer,
@@ -286,81 +371,20 @@ def render_html(
             else payout_score_text
         )
 
-        values = [
-            html.escape(referrer_id),
-            f"{signup_count} distinct signups; median invite-to-signup {median_text}",
-            html.escape(links_text),
-            html.escape(reward_text),
-            html.escape(payout_text),
-            "Not scored",
-            "Not scored",
-            "Not scored",
-            payout_score_display,
-            "Not scored",
-        ]
-        cells_html = "".join(
-            f'<td class="{payout_score_class}">{value}</td>'
-            if index == 8 and payout_score_class
-            else f"<td>{value}</td>"
-            for index, value in enumerate(values)
-        )
         body_rows.append(
-            "<tr>" + cells_html + "</tr>"
+            _render_group_row(
+                referrer_id,
+                f"{signup_count} distinct signups; median invite-to-signup {median_text}",
+                links_text,
+                reward_text,
+                payout_text,
+                payout_score_display,
+                payout_score_class,
+            )
         )
 
     rows_html = "\n".join(body_rows)
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Referral ring scorecard</title>
-<style>
-  body {{ margin: 2rem; color: #17212b; font: 15px/1.5 system-ui, sans-serif; }}
-  h1 {{ margin-bottom: .25rem; }}
-  .note {{ color: #465563; }}
-  .table-wrap {{ overflow-x: auto; }}
-  table {{ border-collapse: collapse; min-width: 1500px; width: 100%; }}
-  caption {{ padding: .75rem 0; text-align: left; font-weight: 600; }}
-  th, td {{ border: 1px solid #cbd3da; padding: .65rem; text-align: left; vertical-align: top; }}
-  th {{ background: #edf2f6; }}
-  tbody tr:nth-child(even) {{ background: #f8fafb; }}
-  .payout-score-priority {{ background: #f8d7da; color: #58151c; font-weight: 600; }}
-  .payout-score-elevated {{ background: #ffedc2; color: #5c4300; font-weight: 600; }}
-</style>
-</head>
-<body>
-<h1>Referral ring scorecard</h1>
-<p class="note">Events are limited to times strictly before 2026-11-01T00:00:00Z.
-Payout evidence points and highlights are manual-review signals, not fraud
-verdicts; the other scores are intentionally not assigned. A displayed zero
-is an observed zero;
-“No data” means the required event detail was unavailable.</p>
-<div class="table-wrap">
-<table>
-<caption>One row per referrer with at least one eligible direct referred signup</caption>
-<thead>
-<tr>
-  <th scope="col">Referrer ID</th>
-  <th scope="col">Referral activity</th>
-  <th scope="col">Account links</th>
-  <th scope="col">Reward activity</th>
-  <th scope="col">Payout evidence</th>
-  <th scope="col">Referral score / 4</th>
-  <th scope="col">Account-links score / 4</th>
-  <th scope="col">Reward score / 4</th>
-  <th scope="col">Payout score / 4</th>
-  <th scope="col">Total / 16</th>
-</tr>
-</thead>
-<tbody>
-{rows_html}
-</tbody>
-</table>
-</div>
-</body>
-</html>
-"""
+    return _assemble_scorecard_page(rows_html)
 
 
 @dataclass
