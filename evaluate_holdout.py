@@ -59,18 +59,10 @@ class ScoredGroup:
     scenario: str
 
 
-def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[str]]:
-    paths = {
-        name: data_dir / name
-        for name in ("accounts.csv", "referrals.csv", "payouts.csv")
-    }
-    for path in paths.values():
-        if not path.is_file():
-            raise FileNotFoundError(f"required CSV not found: {path}")
-
+def _load_accounts(accounts_path):
     accounts = {}
     with build_scorecard.csv_rows(
-        paths["accounts.csv"], build_scorecard.REQUIRED_HEADERS["accounts.csv"]
+        accounts_path, build_scorecard.REQUIRED_HEADERS["accounts.csv"]
     ) as rows:
         for line_number, row in rows:
             account_id = build_scorecard.required_text(
@@ -93,10 +85,14 @@ def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[s
         if created_at < build_scorecard.CUTOFF
     }
 
+    return accounts, eligible_accounts
+
+
+def _load_referral_groups(referrals_path, accounts, eligible_accounts):
     referees_by_referrer = {}
     all_referral_ids = set()
     with build_scorecard.csv_rows(
-        paths["referrals.csv"], build_scorecard.REQUIRED_HEADERS["referrals.csv"]
+        referrals_path, build_scorecard.REQUIRED_HEADERS["referrals.csv"]
     ) as rows:
         for line_number, row in rows:
             referral_id = build_scorecard.required_text(
@@ -151,13 +147,17 @@ def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[s
         for referee_id in referee_ids:
             groups_by_account[referee_id].add(referrer_id)
 
+    return referees_by_referrer, groups_by_account
+
+
+def _load_payout_evidence(payouts_path, accounts, groups_by_account):
     payout_requests = Counter()
     request_destinations = defaultdict(lambda: defaultdict(set))
     completed_destinations = defaultdict(lambda: defaultdict(set))
     seen_payout_ids = set()
 
     with build_scorecard.csv_rows(
-        paths["payouts.csv"], build_scorecard.REQUIRED_HEADERS["payouts.csv"]
+        payouts_path, build_scorecard.REQUIRED_HEADERS["payouts.csv"]
     ) as rows:
         for line_number, row in rows:
             payout_id = build_scorecard.required_text(
@@ -225,6 +225,15 @@ def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[s
                 if status == "completed" and destination is not None:
                     completed_destinations[referrer_id][destination].add(account_id)
 
+    return payout_requests, request_destinations, completed_destinations
+
+
+def _build_group_evidence(
+    referees_by_referrer,
+    payout_requests,
+    request_destinations,
+    completed_destinations,
+):
     groups = {}
     for referrer_id, referee_ids in referees_by_referrer.items():
         groups[referrer_id] = GroupEvidence(
@@ -244,6 +253,34 @@ def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[s
                 ).items()
             },
         )
+
+    return groups
+
+
+def load_group_evidence(data_dir: Path) -> Tuple[Dict[str, GroupEvidence], Set[str]]:
+    paths = {
+        name: data_dir / name
+        for name in ("accounts.csv", "referrals.csv", "payouts.csv")
+    }
+    for path in paths.values():
+        if not path.is_file():
+            raise FileNotFoundError(f"required CSV not found: {path}")
+
+    accounts, eligible_accounts = _load_accounts(paths["accounts.csv"])
+    referees_by_referrer, groups_by_account = _load_referral_groups(
+        paths["referrals.csv"], accounts, eligible_accounts
+    )
+    (
+        payout_requests,
+        request_destinations,
+        completed_destinations,
+    ) = _load_payout_evidence(paths["payouts.csv"], accounts, groups_by_account)
+    groups = _build_group_evidence(
+        referees_by_referrer,
+        payout_requests,
+        request_destinations,
+        completed_destinations,
+    )
 
     return groups, set(accounts)
 
