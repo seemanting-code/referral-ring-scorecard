@@ -51,13 +51,7 @@ def rand_dt(rng, start, end):
     return start + timedelta(seconds=rng.randrange(max(span, 1)))
 
 
-def main():
-    files = ("accounts.csv", "referrals.csv", "logins.csv", "rewards.csv", "payouts.csv")
-    if ANSWER_KEY_PATH.exists() or any((OUT_DIR / name).exists() for name in files):
-        raise SystemExit("Existing fixture files found. Copy this script to a fresh folder to regenerate.")
-    rng = random.Random(SEED)
-
-    # ---------------- accounts ----------------
+def _generate_accounts(rng):
     accounts = []  # dicts
     for i in range(1, N_ACCOUNTS + 1):
         # 95% of accounts created before the analysis cutoff; 5% after,
@@ -78,8 +72,10 @@ def main():
                     for _ in range(rng.randint(1, 2))],
         })
     acc_by_id = {a["account_id"]: a for a in accounts}
+    return accounts, acc_by_id
 
-    # ---------------- planted rings + answer key ----------------
+
+def _generate_rings_and_families(rng, acc_by_id):
     # Shuffle cohort allocation so ID ranges do not encode the labels.
     ring_members = set()
     rings = []  # (ring_id, referrer_id, [referee_ids], meta)
@@ -136,7 +132,12 @@ def main():
                          "device": device})
         fam_members.update(ids)
 
-    # ---------------- referrals ----------------
+    return assignment, rings, families, ring_members, fam_members
+
+
+def _generate_referrals(
+    rng, accounts, acc_by_id, assignment, rings, ring_members, fam_members
+):
     referrals = []
     seen_referees = set()
 
@@ -200,7 +201,10 @@ def main():
     for j, r in enumerate(referrals, 1):
         r["referral_id"] = f"R{j:07d}"
 
-    # ---------------- logins ----------------
+    return referrals, benign_events, event_members
+
+
+def _generate_logins(rng, accounts, acc_by_id, rings, families):
     logins = []  # (login_at, account_id, device, ip, ua, success, method)
 
     def core_login(acc_id, when, device, ip, ua=None, success=1):
@@ -254,7 +258,13 @@ def main():
 
     logins.sort(key=lambda t: (t[0], t[1]))  # by time, then account
 
-    # ---------------- rewards ----------------
+    return logins, core_count
+
+
+def _generate_rewards_and_payouts(
+    rng, referrals, logins, rings, families, benign_events, ring_members,
+    acc_by_id,
+):
     # documented mock rule: a referral qualifies when the referee has >=3 successful
     # logins within 14 days of signup. Rings qualify fast; organic spread.
     login_by_acc = {}
@@ -339,7 +349,14 @@ def main():
     for j, p in enumerate(payouts, 1):
         p["payout_id"] = f"P{j:07d}"
 
-    # ---------------- write CSVs ----------------
+    return rewards, payouts
+
+
+def _write_outputs(
+    accounts, referrals, logins, rewards, payouts, rings, families,
+    benign_events, acc_by_id, ring_members, fam_members, event_members,
+    core_count,
+):
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with open(OUT_DIR / "accounts.csv", "w", newline="", encoding="utf-8") as f:
@@ -420,6 +437,32 @@ def main():
     print(f"logins.csv sha256: {sha}")
     print("wrote:", ", ".join(sorted(p.name for p in OUT_DIR.iterdir())),
           "+ answer_key.csv")
+
+
+def main():
+    files = ("accounts.csv", "referrals.csv", "logins.csv", "rewards.csv", "payouts.csv")
+    if ANSWER_KEY_PATH.exists() or any((OUT_DIR / name).exists() for name in files):
+        raise SystemExit("Existing fixture files found. Copy this script to a fresh folder to regenerate.")
+    rng = random.Random(SEED)
+
+    accounts, acc_by_id = _generate_accounts(rng)
+    (assignment, rings, families, ring_members,
+     fam_members) = _generate_rings_and_families(rng, acc_by_id)
+    referrals, benign_events, event_members = _generate_referrals(
+        rng, accounts, acc_by_id, assignment, rings, ring_members, fam_members
+    )
+    logins, core_count = _generate_logins(
+        rng, accounts, acc_by_id, rings, families
+    )
+    rewards, payouts = _generate_rewards_and_payouts(
+        rng, referrals, logins, rings, families, benign_events, ring_members,
+        acc_by_id,
+    )
+    _write_outputs(
+        accounts, referrals, logins, rewards, payouts, rings, families,
+        benign_events, acc_by_id, ring_members, fam_members, event_members,
+        core_count,
+    )
 
 
 if __name__ == "__main__":
