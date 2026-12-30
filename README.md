@@ -2,6 +2,10 @@
 
 Built by Karen See.
 
+**Question:** When referral accounts look connected, which groups should an investigator review first?
+**Result:** On a frozen holdout, payout score 3/4 or higher queued 10 of 25 planted rings and 2 of 46 non-ring groups; 15 of 25 rings stayed below the cutoff.
+**Limit:** Synthetic fixture only — these numbers describe this data, not live performance, and a score sets review priority, not a finding of fraud.
+
 **Question:** When referral accounts look connected, which groups should an investigator review first — and what evidence is strong enough to move a group up the queue?
 
 I built a synthetic, end-to-end investigation to answer that. The scorecard puts four kinds of evidence side by side — referral activity, shared devices, reward activity, and payout destinations — and currently scores **payout evidence only**. The score sets manual-review priority. It is not a finding of fraud and it takes no action on accounts.
